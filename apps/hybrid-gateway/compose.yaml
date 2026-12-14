@@ -23,7 +23,10 @@ services:
       ROUTING_MODE: ${ROUTING_MODE:-auto}
       CLOUD_BASE_URL: ${CLOUD_BASE_URL:-https://api.supermemory.ai}
       CLOUD_API_KEY: ${CLOUD_API_KEY:-}
-      LOCAL_BASE_URL: ${LOCAL_BASE_URL:-}
+      # Private path to the self-hosted server on Dokploy's shared network. Literal on
+      # purpose: once supermemory.kbhelios.dpdns.org points at this gateway, a public
+      # LOCAL_BASE_URL would route back into the gateway (self-loop).
+      LOCAL_BASE_URL: http://supermemory:6767
       LOCAL_API_KEY: ${LOCAL_API_KEY:-}
       ALLOW_PAID_USAGE: ${ALLOW_PAID_USAGE:-false}
       RESERVE_PCT: ${RESERVE_PCT:-20}
