@@ -55,23 +55,28 @@ function systemStatus(json: unknown): string | null {
 
 /**
  * Provider status carried by an add/update response body that means the write
- * is still processing (system.status / dreamingStatus, nested or top-level).
- * Returns null when the body carries no status fields (stub compatibility)
- * or only terminal "done"/"failed" values.
+ * is still processing. ONLY `system.status` (indexing; `systemStatus` also
+ * accepts the flattened top-level `status` some responses carry) gates
+ * completion here.
+ *
+ * `dreamingStatus` is deliberately NOT gated on: dreaming/memory extraction
+ * is async and dynamic by design (the default mode batches it), so it can
+ * stay non-terminal for a long window after the document is indexed. "done"
+ * means indexed/searchable; memories may lag — gating completion on
+ * dreamingStatus caused an infinite reschedule loop.
+ *
+ * Returns null when the body carries no system status field (stub
+ * compatibility) or only terminal "done"/"failed" values.
  */
 function pendingProviderStatus(json: unknown): string | null {
-	const rec = asRecord(json)
-	const sys = asRecord(rec.system)
-	const candidates = [
-		sys.status,
-		sys.dreamingStatus,
-		rec.dreamingStatus,
-		rec.status,
-	]
-	for (const v of candidates) {
-		if (typeof v === "string" && v !== "" && v !== "done" && v !== "failed") {
-			return v
-		}
+	const status = systemStatus(json)
+	if (
+		status !== null &&
+		status !== "" &&
+		status !== "done" &&
+		status !== "failed"
+	) {
+		return status
 	}
 	return null
 }
@@ -483,6 +488,36 @@ export class ReplicationWorker {
 		return this.complete(job, mapping)
 	}
 
+	/**
+	 * True when this (add/update) job is superseded by a tombstone: the
+	 * document's current lifecycle is tombstone/deleted, or a newer head
+	 * version is a delete. Executing such a job would resurrect a deleted
+	 * document upstream, so it is completed/skipped without a provider call.
+	 * No existing check prevented this: `claimJobs` does not filter stale
+	 * versions and the mapping check in `processJob` only skips jobs already
+	 * synced at the same version/hash. Missing/unreadable rows fail open
+	 * (stub compatibility).
+	 */
+	private async isSupersededByTombstone(job: ClaimedJob): Promise<boolean> {
+		let doc: Awaited<ReturnType<Repo["getDocument"]>>
+		try {
+			doc = await this.deps.repo.getDocument(job.ns, job.canonicalId)
+		} catch {
+			return false
+		}
+		if (!doc) return false
+		if (doc.lifecycle === "tombstone" || doc.lifecycle === "deleted") {
+			return true
+		}
+		if (doc.headVersion > job.version) {
+			const head = await this.deps.repo
+				.getVersion(job.ns, job.canonicalId, doc.headVersion)
+				.catch(() => null)
+			return head?.operation === "delete"
+		}
+		return false
+	}
+
 	async processJob(job: ClaimedJob): Promise<JobOutcome> {
 		const { repo, providers } = this.deps
 		const provider = providers[job.provider]
@@ -508,6 +543,12 @@ export class ReplicationWorker {
 		const payload = asRecord(versionRow.payload)
 		const hash = versionRow.contentHash
 		const operation = versionRow.operation
+		// Tombstone guard (add/update only; delete jobs unaffected): never
+		// execute an upsert for a document that has since been deleted — a
+		// rescheduled add landing after its delete resurrects the document.
+		if (operation !== "delete" && (await this.isSupersededByTombstone(job))) {
+			return this.complete(job)
+		}
 		if (job.provider === "cloud") {
 			const gateClass = await this.cloudSpendGate(job, payload)
 			if (gateClass !== null) {
