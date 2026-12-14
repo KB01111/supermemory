@@ -10,10 +10,13 @@ Dokploy UI / VPS terminal.
 In the Dokploy project **AI-Services-Personal**, **production** environment:
 
 - the existing **`supermemory`** compose (self-hosted server
-  `server-v0.0.9`, public at `https://supermemory.kbhelios.dpdns.org`), and
+  `server-v0.0.9`, now private: no public domain, reached by the gateway at
+  `http://supermemory:6767`), and
 - the existing **`omniroute`** compose
 
-are **not modified** by this deployment. The gateway is a *new, separate*
+are **not modified** by this deployment (the `supermemory` compose was only
+redeployed once, to drop its stale Traefik route when the public domain moved
+to the gateway). The gateway is a *new, separate*
 compose that fronts them; rollback (step 8) only re-points clients.
 
 ## Steps
@@ -56,7 +59,7 @@ Set these on the new `hybrid-gateway` compose only:
 | `ADMIN_TOKEN` **or** `ADMIN_TOKEN_SHA256` | admin token for `/admin/*`. Prefer the hash, same `sha256sum` method |
 | `CLOUD_API_KEY` | existing Supermemory Cloud **master/org key** — **not** a scoped key (billing endpoints 403 for scoped keys, so the quota gate would fall back to the daily ops cap) |
 | `LOCAL_API_KEY` | read from the existing stack on the VPS via the Dokploy terminal (below) — never paste it into chat, logs, or git |
-| `LOCAL_BASE_URL` | `https://supermemory.kbhelios.dpdns.org` (optionally later switch to the internal compose-network URL if the networks are joined) |
+| `LOCAL_BASE_URL` | `http://supermemory:6767`, set as a literal in `compose.yaml` (shared Dokploy network). Must NOT be the public domain: that domain now routes to the gateway, so a public URL would self-loop |
 | `ROUTING_MODE` | `auto` |
 | `ALLOW_PAID_USAGE` | `false` |
 
@@ -136,8 +139,11 @@ and replicated.
 ### 8. Rollback
 
 1. Point clients back to their previous endpoints/keys:
-   `https://api.supermemory.ai` (cloud) or
-   `https://supermemory.kbhelios.dpdns.org` (local).
+   `https://api.supermemory.ai` (cloud) or the self-hosted server (local).
+   The self-hosted server no longer has a public domain. To restore it,
+   re-add `supermemory.kbhelios.dpdns.org` → `supermemory:6767` on the
+   `supermemory` compose, then redeploy that compose, and remove the
+   `supermemory.kbhelios.dpdns.org` domain from `hybrid-gateway`.
 2. Stop/disable the `hybrid-gateway` compose in Dokploy.
 
 The gateway DB volume `gw-db-data` can be **retained for forensics** (the
