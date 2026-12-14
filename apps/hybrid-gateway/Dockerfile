@@ -1,7 +1,9 @@
 FROM oven/bun:1.3.6-alpine AS build
 WORKDIR /app
-COPY package.json ./
-RUN bun install --production
+COPY package.json bun.lock* ./
+# Frozen install only when a lockfile is present in this build context
+# (the monorepo root lockfile is not usable for a standalone subdir build).
+RUN if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --production --frozen-lockfile; else bun install --production; fi
 COPY src ./src
 RUN bun build src/index.ts --target=bun --minify --outfile=server.js
 

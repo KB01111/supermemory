@@ -53,6 +53,29 @@ function systemStatus(json: unknown): string | null {
 	return null
 }
 
+/**
+ * Provider status carried by an add/update response body that means the write
+ * is still processing (system.status / dreamingStatus, nested or top-level).
+ * Returns null when the body carries no status fields (stub compatibility)
+ * or only terminal "done"/"failed" values.
+ */
+function pendingProviderStatus(json: unknown): string | null {
+	const rec = asRecord(json)
+	const sys = asRecord(rec.system)
+	const candidates = [
+		sys.status,
+		sys.dreamingStatus,
+		rec.dreamingStatus,
+		rec.status,
+	]
+	for (const v of candidates) {
+		if (typeof v === "string" && v !== "" && v !== "done" && v !== "failed") {
+			return v
+		}
+	}
+	return null
+}
+
 export class ReplicationWorker {
 	private running = false
 	private wakeResolve: (() => void) | null = null
@@ -390,6 +413,76 @@ export class ReplicationWorker {
 		return out
 	}
 
+	/**
+	 * Cloud-spend gate re-checked before executing a cloud job: breaker open,
+	 * cloud paused, or quota denied (quota errors fail closed). Returns the
+	 * outcome classification to reschedule with, or null when cloud may spend.
+	 * Local jobs are never gated.
+	 */
+	private async cloudSpendGate(
+		job: ClaimedJob,
+		payload: Record<string, unknown>,
+	): Promise<string | null> {
+		if (job.provider !== "cloud") return null
+		const { circuits, quota, repo } = this.deps
+		if (circuits && !circuits.canAttempt("cloud")) return "transient"
+		if (quota) {
+			try {
+				const decision = await quota.cloudAllowedFor({
+					reserveEligible: payload.dreaming === "instant",
+				})
+				if (!decision.allowed) return "quota"
+			} catch {
+				return "quota"
+			}
+			return null
+		}
+		try {
+			const paused = await repo.getSetting<boolean>("cloud_paused")
+			if (paused === true) return "quota"
+		} catch {
+			// Settings read failure: fall through (mirrors QuotaService).
+		}
+		return null
+	}
+
+	/** Reschedule (no attempt burned, never terminal) and report not-ok. */
+	private async rescheduleJob(
+		job: ClaimedJob,
+		nextAttemptAt: Date,
+		classification: string,
+		providerStatus?: string,
+	): Promise<JobOutcome> {
+		await this.deps.repo
+			.rescheduleJob(job.leaseToken, this.pk(job), nextAttemptAt)
+			.catch(() => undefined)
+		return providerStatus
+			? { ok: false, classification, providerStatus }
+			: { ok: false, classification }
+	}
+
+	/**
+	 * Complete a successful add/update unless the response body says the
+	 * provider is still processing — then reschedule shortly so a later claim
+	 * reconciles/confirms instead of completing on 2xx alone.
+	 */
+	private async completeUnlessProcessing(
+		job: ClaimedJob,
+		json: unknown,
+		mapping?: { providerDocId: string; hash: string },
+	): Promise<JobOutcome> {
+		const status = pendingProviderStatus(json)
+		if (status !== null) {
+			return this.rescheduleJob(
+				job,
+				new Date(Date.now() + 5000),
+				"transient",
+				status,
+			)
+		}
+		return this.complete(job, mapping)
+	}
+
 	async processJob(job: ClaimedJob): Promise<JobOutcome> {
 		const { repo, providers } = this.deps
 		const provider = providers[job.provider]
@@ -415,6 +508,12 @@ export class ReplicationWorker {
 		const payload = asRecord(versionRow.payload)
 		const hash = versionRow.contentHash
 		const operation = versionRow.operation
+		if (job.provider === "cloud") {
+			const gateClass = await this.cloudSpendGate(job, payload)
+			if (gateClass !== null) {
+				return this.rescheduleJob(job, this.backoff(job.attempts), gateClass)
+			}
+		}
 		const mapping = await repo.getMapping(job.ns, job.provider, job.canonicalId)
 		const getId = mapping?.providerDocId || job.canonicalId
 
@@ -440,7 +539,10 @@ export class ReplicationWorker {
 					provider.patchDocument(job.ns, getId, this.patchSubset(payload)),
 				)
 				if (patchRes.status >= 200 && patchRes.status < 300) {
-					return this.complete(job, { providerDocId: getId, hash })
+					return this.completeUnlessProcessing(job, patchRes.json, {
+						providerDocId: getId,
+						hash,
+					})
 				}
 				if (patchRes.classification === "not_found") {
 					// fall through to add
@@ -461,7 +563,10 @@ export class ReplicationWorker {
 				}
 				const providerDocId =
 					typeof body.id === "string" && body.id ? body.id : job.canonicalId
-				return this.complete(job, { providerDocId, hash })
+				return this.completeUnlessProcessing(job, addRes.json, {
+					providerDocId,
+					hash,
+				})
 			}
 			return this.handleFailure(job, addRes)
 		}
@@ -475,7 +580,10 @@ export class ReplicationWorker {
 					provider.patchDocument(job.ns, getId, this.patchSubset(payload)),
 				)
 				if (patchRes.status >= 200 && patchRes.status < 300) {
-					return this.complete(job, { providerDocId: getId, hash })
+					return this.completeUnlessProcessing(job, patchRes.json, {
+						providerDocId: getId,
+						hash,
+					})
 				}
 				if (patchRes.classification === "not_found") {
 					if (typeof payload.content === "string" && payload.content !== "") {
@@ -585,7 +693,10 @@ export class ReplicationWorker {
 			}
 			const providerDocId =
 				typeof body.id === "string" && body.id ? body.id : job.canonicalId
-			return this.complete(job, { providerDocId, hash })
+			return this.completeUnlessProcessing(job, addRes.json, {
+				providerDocId,
+				hash,
+			})
 		}
 		return this.handleFailure(job, addRes)
 	}

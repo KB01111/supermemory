@@ -99,8 +99,21 @@ describe("cloudAllowed", () => {
 		expect(cloudAllowed(spent).allowed).toBe(false)
 		expect(cloudAllowed({ ...spent, allowPaid: true }).allowed).toBe(true)
 	})
-	it("unknown billing falls back to daily cap", () => {
+	it("unknown billing denies cloud unless paid usage is allowed", () => {
 		const unknown = { ...base, billingKnown: false, balanceUsd: null }
+		expect(cloudAllowed(unknown).allowed).toBe(false)
+		expect(
+			cloudAllowed({ ...unknown, balanceUsd: 5 }).allowed,
+		).toBe(false)
+	})
+
+	it("unknown billing falls back to daily cap when paid usage is allowed", () => {
+		const unknown = {
+			...base,
+			billingKnown: false,
+			balanceUsd: null,
+			allowPaid: true,
+		}
 		expect(cloudAllowed(unknown).allowed).toBe(true)
 		expect(cloudAllowed({ ...unknown, dailyOpsUsed: 2000 }).allowed).toBe(false)
 	})

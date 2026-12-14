@@ -6,6 +6,9 @@ import { verifyAdminToken, verifyGatewayKey } from "./http/auth"
 const baseEnv = {
 	DATABASE_URL: "postgres://u:p@localhost:5432/db",
 	LOCAL_BASE_URL: "http://localhost:6767",
+	LOCAL_API_KEY: "test-local-key",
+	GATEWAY_API_KEYS: "test-gateway-key",
+	ADMIN_TOKEN: "test-admin-token",
 }
 
 describe("parseConfig", () => {
@@ -29,14 +32,67 @@ describe("parseConfig", () => {
 		const cfg = parseConfig({
 			DATABASE_URL: "postgres://u:p@localhost:5432/db",
 			CLOUD_API_KEY: "cloud-key",
+			GATEWAY_API_KEYS: "test-gateway-key",
+			ADMIN_TOKEN: "test-admin-token",
 		})
 		expect(cfg.localBaseUrl).toBeNull()
 		const cfgEmpty = parseConfig({
 			DATABASE_URL: "postgres://u:p@localhost:5432/db",
 			CLOUD_API_KEY: "cloud-key",
+			GATEWAY_API_KEYS: "test-gateway-key",
+			ADMIN_TOKEN: "test-admin-token",
 			LOCAL_BASE_URL: "",
 		})
 		expect(cfgEmpty.localBaseUrl).toBeNull()
+	})
+
+	it("fails fast when LOCAL_BASE_URL is set without LOCAL_API_KEY", () => {
+		expect(() =>
+			parseConfig({
+				DATABASE_URL: "postgres://u:p@localhost:5432/db",
+				LOCAL_BASE_URL: "http://localhost:6767",
+				GATEWAY_API_KEYS: "test-gateway-key",
+				ADMIN_TOKEN: "test-admin-token",
+			}),
+		).toThrowError(/LOCAL_API_KEY/)
+	})
+
+	it("fails fast when no gateway credentials are configured", () => {
+		expect(() =>
+			parseConfig({
+				DATABASE_URL: "postgres://u:p@localhost:5432/db",
+				CLOUD_API_KEY: "cloud-key",
+				ADMIN_TOKEN: "test-admin-token",
+			}),
+		).toThrowError(/GATEWAY_API_KEY_HASHES or GATEWAY_API_KEYS/)
+	})
+
+	it("fails fast when no admin credentials are configured", () => {
+		expect(() =>
+			parseConfig({
+				DATABASE_URL: "postgres://u:p@localhost:5432/db",
+				CLOUD_API_KEY: "cloud-key",
+				GATEWAY_API_KEYS: "test-gateway-key",
+			}),
+		).toThrowError(/ADMIN_TOKEN_SHA256 or ADMIN_TOKEN/)
+	})
+
+	it("ALLOW_OPEN_GATEWAY=true is the only escape hatch for empty credentials", () => {
+		const cfg = parseConfig({
+			DATABASE_URL: "postgres://u:p@localhost:5432/db",
+			CLOUD_API_KEY: "cloud-key",
+			ALLOW_OPEN_GATEWAY: "true",
+		})
+		expect(cfg.allowOpenGateway).toBe(true)
+		expect(cfg.gatewayKeyHashes.size).toBe(0)
+		expect(cfg.adminTokenHashes.size).toBe(0)
+		expect(() =>
+			parseConfig({
+				DATABASE_URL: "postgres://u:p@localhost:5432/db",
+				CLOUD_API_KEY: "cloud-key",
+				ALLOW_OPEN_GATEWAY: "yes",
+			}),
+		).toThrowError(/GATEWAY_API_KEY_HASHES or GATEWAY_API_KEYS/)
 	})
 
 	it("fails fast when both providers are disabled", () => {

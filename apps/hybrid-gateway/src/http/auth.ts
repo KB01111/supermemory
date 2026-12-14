@@ -43,7 +43,7 @@ export function bearerToken(header: string | undefined): string | null {
 
 /**
  * Gateway auth middleware. If no gateway keys are configured the gateway is
- * open (dev mode); otherwise a valid Bearer key is required.
+ * open (dev mode) — parseConfig refuses that state unless ALLOW_OPEN_GATEWAY.
  */
 export function requireGatewayKey(
 	hashes: ReadonlySet<string>,
@@ -61,8 +61,8 @@ export function requireGatewayKey(
 
 /**
  * Admin auth middleware. If no admin tokens are configured the admin surface
- * is open (dev mode, mirroring the gateway policy); otherwise a valid admin
- * Bearer token is required.
+ * is open (dev mode, mirroring the gateway policy — gated at boot by
+ * parseConfig); otherwise a valid admin Bearer token is required.
  */
 export function requireAdminToken(
 	hashes: ReadonlySet<string>,

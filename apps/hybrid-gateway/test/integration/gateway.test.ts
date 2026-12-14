@@ -370,6 +370,9 @@ async function makeHarness(
 		repo,
 		cloudProvider: providers.cloud,
 	})
+	// Mirror production boot: prime known billing so cloud is allowed unless a
+	// test deliberately exhausts/pauses it (unknown billing now fails closed).
+	await quota.probe(true)
 	const worker = new ReplicationWorker({
 		repo,
 		providers,

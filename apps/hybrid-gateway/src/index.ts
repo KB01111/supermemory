@@ -35,10 +35,11 @@ export async function start() {
 	}
 	if (config.localBaseUrl) {
 		if (!config.localApiKey) {
-			// Self-hosted servers usually require a key on every request; without
-			// one the provider is still configured but most calls will 401.
-			log.warn(
-				"LOCAL_BASE_URL is set but LOCAL_API_KEY is not; local provider calls may fail with auth errors",
+			// parseConfig already enforces this; keep the boot fail-fast explicit
+			// here so a hand-built config can never boot a keyless local provider.
+			await sql.end({ timeout: 5 }).catch(() => undefined)
+			throw new Error(
+				"LOCAL_API_KEY is required when LOCAL_BASE_URL is set",
 			)
 		}
 		providers.local = new UpstreamProvider({

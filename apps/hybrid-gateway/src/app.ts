@@ -254,7 +254,8 @@ export function createApp(deps: AppDeps = {}) {
 					cloudQuotaAllowed = (await quota.cloudAllowedFor({ reserveEligible }))
 						.allowed
 				} catch {
-					cloudQuotaAllowed = true
+					// Fail closed: a quota-service error must never enable cloud spend.
+					cloudQuotaAllowed = false
 				}
 			} else {
 				cloudQuotaAllowed = true
@@ -405,7 +406,8 @@ export function createApp(deps: AppDeps = {}) {
 						await quota.cloudAllowedFor({ reserveEligible: false })
 					).allowed
 				} catch {
-					quotaAllowed = true
+					// Fail closed: a quota-service error must never enable cloud reads.
+					quotaAllowed = false
 				}
 			} else {
 				quotaAllowed = true
@@ -440,10 +442,11 @@ export function createApp(deps: AppDeps = {}) {
 		const push = (p: ProviderName | null) => {
 			if (p && providers[p] && !order.includes(p)) order.push(p)
 		}
+		// Honour the read plan exactly (like search/profile): never append the
+		// other provider unconditionally — that would leak local-only/quota-
+		// denied namespaces to cloud (or vice versa past a breaker/open plan).
 		push(plan.primary)
 		push(plan.fallback)
-		push("cloud")
-		push("local")
 		let last: ProviderResponse | null = null
 		for (const name of order) {
 			const provider = providers[name]
@@ -722,14 +725,19 @@ export function createApp(deps: AppDeps = {}) {
 		const push = (p: ProviderName | null) => {
 			if (p && providers[p] && !order.includes(p)) order.push(p)
 		}
+		// Only providers the read plan allows may serve the document — a synced
+		// cloud mapping must not leak to local-only/quota-denied namespaces.
+		const planAllowed = new Set<ProviderName>([
+			plan.primary,
+			...(plan.fallback ? [plan.fallback] : []),
+		])
 		for (const p of ["cloud", "local"] as ProviderName[]) {
+			if (!planAllowed.has(p)) continue
 			const m = byProvider.get(p)
 			if (m && m.syncedVersion >= head) push(p)
 		}
 		push(plan.primary)
 		push(plan.fallback)
-		push("cloud")
-		push("local")
 
 		let last: ProviderResponse | null = null
 		let sawNotFound = false

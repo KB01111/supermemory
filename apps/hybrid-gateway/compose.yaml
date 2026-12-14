@@ -17,6 +17,9 @@ services:
       GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
       ADMIN_TOKEN_SHA256: ${ADMIN_TOKEN_SHA256:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      # Only the literal "true" boots open without credentials (dev only; the
+      # gateway refuses to start otherwise when no keys are configured).
+      ALLOW_OPEN_GATEWAY: ${ALLOW_OPEN_GATEWAY:-false}
       ROUTING_MODE: ${ROUTING_MODE:-auto}
       CLOUD_BASE_URL: ${CLOUD_BASE_URL:-https://api.supermemory.ai}
       CLOUD_API_KEY: ${CLOUD_API_KEY:-}

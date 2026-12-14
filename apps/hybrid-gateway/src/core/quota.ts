@@ -122,7 +122,8 @@ export interface CloudAllowedResult {
 
 /**
  * Pure cloud-spend gate.
- * - Unknown billing: fall back to the daily ops cap only.
+ * - Unknown billing: fail closed unless paid usage is explicitly allowed;
+ *   only then fall back to the daily ops cap.
  * - Known billing: remaining = balance - estimated spend since probe.
  *   remaining <= 0      -> allowed iff allowPaid (operator opted into paid overage)
  *   remaining > reserve -> allowed
@@ -134,9 +135,15 @@ export function cloudAllowed(input: CloudAllowedInput): CloudAllowedResult {
 		return { allowed: false, reason: "daily ops cap reached" }
 	}
 	if (!input.billingKnown || input.balanceUsd === null) {
+		if (!input.allowPaid) {
+			return {
+				allowed: false,
+				reason: "billing unknown and paid usage not allowed",
+			}
+		}
 		return {
 			allowed: input.dailyOpsUsed < input.dailyOpsCap || input.dailyOpsCap <= 0,
-			reason: "billing unknown; daily ops cap only",
+			reason: "billing unknown; daily ops cap only (paid usage allowed)",
 		}
 	}
 	const remaining = input.balanceUsd - input.estimatedSpentSinceProbeUsd

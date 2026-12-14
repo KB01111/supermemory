@@ -73,7 +73,8 @@ Notes:
   `CLOUD_DAILY_OPS_CAP`, `BILLING_POLL_MINUTES`, worker/timeout knobs, …)
   takes the defaults documented in `../README.md`; override in the UI only
   if needed. `compose.yaml` passes through the variables it lists.
-- With neither gateway keys nor an admin token set, the gateway is open —
+- With neither gateway keys nor an admin token set, the gateway now refuses
+  to boot (unless `ALLOW_OPEN_GATEWAY=true`, a dev-only escape hatch) —
   never deploy that way.
 
 ### 4. Add the public domain

@@ -161,9 +161,9 @@ cooldown; breaker state persists in Postgres across restarts.
 
 ### Admin endpoints
 
-All `/admin/*` routes require the admin token when one is configured
-(`ADMIN_TOKEN` / `ADMIN_TOKEN_SHA256`); with none configured they are open —
-dev only.
+All `/admin/*` routes require the admin token (`ADMIN_TOKEN` /
+`ADMIN_TOKEN_SHA256`). Boot fails without one unless `ALLOW_OPEN_GATEWAY=true`
+(dev only).
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -204,7 +204,7 @@ const { results } = await gateway.search("user_123", {
 
 ```bash
 bun install                          # from the monorepo root
-cp .env.example .env                 # set DATABASE_URL at minimum
+cp .env.example .env                 # set DATABASE_URL + gateway/admin credentials (or ALLOW_OPEN_GATEWAY=true for local dev); LOCAL_API_KEY is required when LOCAL_BASE_URL is set
 bun run --cwd apps/hybrid-gateway dev:app   # watch mode on PORT (default 3006)
 bun run --cwd apps/hybrid-gateway check-types
 bun run --cwd apps/hybrid-gateway test:unit
@@ -244,15 +244,16 @@ here — use `<set-in-dokploy>` or local equivalents; never commit real values.
 | --- | --- | --- | --- |
 | `PORT` | no | `3006` | Listen port |
 | `DATABASE_URL` | **yes** | — | Gateway Postgres connection string (constructed from `GW_DB_PASSWORD` in `compose.yaml`) |
-| `GATEWAY_API_KEY_HASHES` | no | — | sha256 hex digests (csv) of accepted gateway keys — preferred |
-| `GATEWAY_API_KEYS` | no | — | Plain gateway keys (csv); hashed at boot |
-| `ADMIN_TOKEN_SHA256` | no | — | sha256 hex digest of the admin token — preferred |
-| `ADMIN_TOKEN` | no | — | Plain admin token; hashed at boot |
+| `GATEWAY_API_KEY_HASHES` | **yes** (either) | — | sha256 hex digests (csv) of accepted gateway keys — preferred |
+| `GATEWAY_API_KEYS` | **yes** (either) | — | Plain gateway keys (csv); hashed at boot |
+| `ADMIN_TOKEN_SHA256` | **yes** (either) | — | sha256 hex digest of the admin token — preferred |
+| `ADMIN_TOKEN` | **yes** (either) | — | Plain admin token; hashed at boot |
+| `ALLOW_OPEN_GATEWAY` | no | `false` | Literal `true` (case-insensitive) only: boot open with no gateway/admin credentials — dev only |
 | `ROUTING_MODE` | no | `auto` | `auto` \| `cloud-first` \| `local-first` \| `local-only` \| `hybrid` |
 | `CLOUD_BASE_URL` | no | `https://api.supermemory.ai` | Cloud v5 API base URL |
 | `CLOUD_API_KEY` | no | — | Cloud API key; org/master key needed for billing probes (scoped keys 403 there). Unset disables the cloud provider |
 | `LOCAL_BASE_URL` | no | — (disabled) | Self-hosted server base URL; unset disables the local provider |
-| `LOCAL_API_KEY` | no | — | Self-hosted server API key |
+| `LOCAL_API_KEY` | **yes if `LOCAL_BASE_URL` set** | — | Self-hosted server API key; boot fails when `LOCAL_BASE_URL` is set without it |
 | `ALLOW_PAID_USAGE` | no | `false` | Allow cloud spend past the measured balance (hard gate when `false`) |
 | `RESERVE_PCT` | no | `20` | % of included credits kept as reserve floor |
 | `CLOUD_DAILY_OPS_CAP` | no | `2000` | Hard daily (24h) cap on metered cloud ops |
@@ -269,9 +270,10 @@ here — use `<set-in-dokploy>` or local equivalents; never commit real values.
 | `LOCAL_ONLY_NAMESPACES` | no | — | Namespaces forced to local-only (csv) |
 | `LOG_LEVEL` | no | `info` | `debug` \| `info` \| `warn` \| `error` |
 
-Auth policy: if no gateway keys are configured, `/ns/*` is open; if no admin
-token is configured, `/admin/*` is open. That is dev-only behaviour — always
-configure keys in production.
+Auth policy: boot fails when no gateway keys or no admin token are configured,
+unless `ALLOW_OPEN_GATEWAY=true` explicitly opts into open (dev-only) access —
+in that case `/ns/*` and `/admin/*` are open. Always configure keys in
+production.
 
 ## Security notes
 

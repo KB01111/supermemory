@@ -31,6 +31,12 @@ const envSchema = z.object({
 	GATEWAY_API_KEYS: z.string().optional(),
 	ADMIN_TOKEN_SHA256: z.string().optional(),
 	ADMIN_TOKEN: z.string().optional(),
+	// Explicit escape hatch for open (unauthenticated) dev gateways. Only the
+	// literal value "true" (case-insensitive) counts.
+	ALLOW_OPEN_GATEWAY: z
+		.string()
+		.optional()
+		.transform((v) => v?.trim().toLowerCase() === "true"),
 	ROUTING_MODE: z
 		.enum(["auto", "cloud-first", "local-first", "local-only", "hybrid"])
 		.default("auto"),
@@ -68,6 +74,8 @@ export interface GatewayConfig {
 	gatewayKeyHashes: Set<string>
 	/** sha256 hex digests of accepted admin tokens. */
 	adminTokenHashes: Set<string>
+	/** True only when ALLOW_OPEN_GATEWAY=true explicitly permits empty credentials. */
+	allowOpenGateway: boolean
 	routingMode: RoutingMode
 	cloudBaseUrl: string
 	/** Cloud is disabled when no API key is configured. */
@@ -100,6 +108,9 @@ export function parseConfig(
 	if (!env.CLOUD_API_KEY && !env.LOCAL_BASE_URL?.trim()) {
 		missing.push("at least one of CLOUD_API_KEY / LOCAL_BASE_URL")
 	}
+	if (env.LOCAL_BASE_URL?.trim() && !env.LOCAL_API_KEY?.trim()) {
+		missing.push("LOCAL_API_KEY (required when LOCAL_BASE_URL is set)")
+	}
 	if (missing.length > 0) {
 		throw new Error(
 			`Missing required environment variables: ${missing.join(", ")}`,
@@ -121,11 +132,31 @@ export function parseConfig(
 	}
 	if (parsed.ADMIN_TOKEN) adminTokenHashes.add(sha256Hex(parsed.ADMIN_TOKEN))
 
+	if (!parsed.ALLOW_OPEN_GATEWAY) {
+		const missingAuth: string[] = []
+		if (gatewayKeyHashes.size === 0) {
+			missingAuth.push(
+				"GATEWAY_API_KEY_HASHES or GATEWAY_API_KEYS (or ALLOW_OPEN_GATEWAY=true for dev-only open access)",
+			)
+		}
+		if (adminTokenHashes.size === 0) {
+			missingAuth.push(
+				"ADMIN_TOKEN_SHA256 or ADMIN_TOKEN (or ALLOW_OPEN_GATEWAY=true for dev-only open access)",
+			)
+		}
+		if (missingAuth.length > 0) {
+			throw new Error(
+				`Missing required environment variables: ${missingAuth.join(", ")}`,
+			)
+		}
+	}
+
 	return {
 		port: parsed.PORT,
 		databaseUrl: parsed.DATABASE_URL,
 		gatewayKeyHashes,
 		adminTokenHashes,
+		allowOpenGateway: parsed.ALLOW_OPEN_GATEWAY,
 		routingMode: parsed.ROUTING_MODE,
 		cloudBaseUrl: parsed.CLOUD_BASE_URL,
 		cloudApiKey: parsed.CLOUD_API_KEY || undefined,
@@ -158,6 +189,7 @@ export function redactedConfigSummary(
 		databaseUrlSet: Boolean(config.databaseUrl),
 		gatewayKeyCount: config.gatewayKeyHashes.size,
 		adminTokenCount: config.adminTokenHashes.size,
+		allowOpenGateway: config.allowOpenGateway,
 		routingMode: config.routingMode,
 		cloudBaseUrl: config.cloudBaseUrl,
 		cloudApiKeySet: Boolean(config.cloudApiKey),
