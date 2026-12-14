@@ -24,6 +24,7 @@ import {
 import { jsonError, readJsonObject, readJsonObjectOrEmpty } from "./http/errors"
 import { bodyLimit, concurrencyLimit } from "./http/limits"
 import { mountAdminRoutes } from "./http/routes-admin"
+import { mountMcpRoutes } from "./http/routes-mcp"
 import type { Logger } from "./observability/log"
 import type {
 	ProviderResponse,
@@ -115,8 +116,11 @@ export function createApp(deps: AppDeps = {}) {
 	// Limits first (cheap rejections), then auth, then routes.
 	app.use("/ns/*", bodyLimit(maxBodyBytes))
 	app.use("/admin/*", bodyLimit(maxBodyBytes))
+	app.use("/mcp", bodyLimit(maxBodyBytes))
 	app.use("/ns/*", concurrencyLimit(concurrency))
+	app.use("/mcp", concurrencyLimit(concurrency))
 	app.use("/ns/*", requireGatewayKey(gatewayKeyHashes))
+	app.use("/mcp", requireGatewayKey(gatewayKeyHashes))
 	app.use("/admin/*", requireAdminToken(adminTokenHashes))
 
 	const hasAnyProvider = Boolean(providers.cloud || providers.local)
@@ -1372,6 +1376,8 @@ export function createApp(deps: AppDeps = {}) {
 			worker,
 		})
 	}
+
+	mountMcpRoutes(app, { config })
 
 	app.notFound((c) => jsonError(c, 404, "Not found"))
 

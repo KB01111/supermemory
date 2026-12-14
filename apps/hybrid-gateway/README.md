@@ -156,6 +156,12 @@ cooldown; breaker state persists in Postgres across restarts.
   `POST|PATCH /ns/:ns/document/file` (passthrough — see Limitations),
   `POST /ns/:ns/graph`, `GET /ns`, `PATCH /ns/:ns`,
   `DELETE /ns/:ns` (admin-gated).
+- `/mcp` (gateway key required when configured): stateless Streamable HTTP
+  MCP endpoint (`POST /mcp`) exposing `search_memory`, `add_memory`,
+  `get_profile`, `list_documents`, `get_document`, `list_memories`,
+  `forget_memory`, `list_spaces`, and `who_am_i` over the same `/ns/*`
+  routing, quota, and replication pipeline (default namespace
+  `sm_project_default`).
 - Health: `GET /healthz` → `{ok:true}` (liveness). `GET /readyz` → 200 only
   when the DB pings and migrations ≥ v1 have been applied, else 503.
 
