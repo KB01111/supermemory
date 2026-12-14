@@ -15,6 +15,11 @@
 			"name": "sdk.dev.supermemory",
 			"script": "dev:app",
 			"appPort": 3005
+		},
+		"apps/hybrid-gateway": {
+			"name": "gateway.dev.supermemory",
+			"script": "dev:app",
+			"appPort": 3006
 		}
 	}
 }

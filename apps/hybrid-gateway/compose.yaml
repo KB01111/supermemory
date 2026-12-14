@@ -1,0 +1,72 @@
+# hybrid-gateway + its OWN Postgres (the self-hosted supermemory server has no
+# Postgres; the gateway is the durability layer).
+#
+# OPERATOR: set REAL secrets in your deployment env (e.g. Dokploy environment),
+# never commit them here. GW_DB_PASSWORD is required and has no default.
+services:
+  gateway:
+    build: .
+    image: hybrid-gateway:local
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      PORT: "3006"
+      DATABASE_URL: postgres://hybrid_gw:${GW_DB_PASSWORD:?GW_DB_PASSWORD is required}@db:5432/hybrid_gw
+      GATEWAY_API_KEY_HASHES: ${GATEWAY_API_KEY_HASHES:-}
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
+      ADMIN_TOKEN_SHA256: ${ADMIN_TOKEN_SHA256:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      ROUTING_MODE: ${ROUTING_MODE:-auto}
+      CLOUD_BASE_URL: ${CLOUD_BASE_URL:-https://api.supermemory.ai}
+      CLOUD_API_KEY: ${CLOUD_API_KEY:-}
+      LOCAL_BASE_URL: ${LOCAL_BASE_URL:-}
+      LOCAL_API_KEY: ${LOCAL_API_KEY:-}
+      ALLOW_PAID_USAGE: ${ALLOW_PAID_USAGE:-false}
+      RESERVE_PCT: ${RESERVE_PCT:-20}
+      CLOUD_DAILY_OPS_CAP: ${CLOUD_DAILY_OPS_CAP:-2000}
+      CLOUD_MONTHLY_CREDITS_USD: ${CLOUD_MONTHLY_CREDITS_USD:-}
+      BILLING_POLL_MINUTES: ${BILLING_POLL_MINUTES:-15}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-8000}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WORKER_BATCH: ${WORKER_BATCH:-8}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-1000}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-1048576}
+      LOCAL_ONLY_NAMESPACES: ${LOCAL_ONLY_NAMESPACES:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    expose:
+      - "3006"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3006/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      POSTGRES_USER: hybrid_gw
+      POSTGRES_PASSWORD: ${GW_DB_PASSWORD:?GW_DB_PASSWORD is required}
+      POSTGRES_DB: hybrid_gw
+    volumes:
+      - gw-db-data:/var/lib/postgresql/data
+    # No published ports: reachable only from the gateway on the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hybrid_gw -d hybrid_gw"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  gw-db-data:
+
+# No `internal: true` on the default network: Dokploy/Traefik must be able to
+# reach the gateway service to terminate TLS and route the public domain to it.
+# The database stays safe because it publishes no ports and is only reachable
+# from services on this compose network / Dokploy's internal network.

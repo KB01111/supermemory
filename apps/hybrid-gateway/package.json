@@ -1,0 +1,28 @@
+{
+	"name": "hybrid-gateway",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"portless": {
+		"name": "gateway.dev.supermemory",
+		"script": "dev:app"
+	},
+	"scripts": {
+		"dev": "portless",
+		"dev:app": "bun --watch src/index.ts",
+		"build": "bun build src/index.ts --outdir dist --target bun",
+		"check-types": "tsc --noEmit",
+		"test:unit": "vitest run"
+	},
+	"dependencies": {
+		"hono": "4.13.12",
+		"postgres": "^3.4.7",
+		"zod": "^4.6.6"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.2.21",
+		"supermemory": "^5.0.0",
+		"typescript": "5.8.3",
+		"vitest": "^4.1.11"
+	}
+}
