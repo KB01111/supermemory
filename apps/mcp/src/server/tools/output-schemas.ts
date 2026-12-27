@@ -70,6 +70,8 @@ export const getDocumentOutputSchema = z.object({
 		summary: z.string().nullable(),
 		content: z.string().nullable(),
 		contentTruncated: z.boolean(),
+		contentLength: z.number().int().nonnegative().optional(),
+		nextOffset: z.number().int().nonnegative().nullable().optional(),
 	}),
 })
 
@@ -86,9 +88,40 @@ export const listMemoriesOutputSchema = memoriesListSchema
 
 export type ListMemoriesOutput = z.infer<typeof listMemoriesOutputSchema>
 
+const rankSchema = z
+	.number()
+	.int()
+	.positive()
+	.optional()
+	.describe("Position of this result among all matches, starting at 1")
+
+const searchMemoryResultSchema = z.object({
+	id: z.string(),
+	text: z.string(),
+	similarity: z.number(),
+	documentId: z.string().optional(),
+	title: z.string().optional(),
+	rank: rankSchema,
+})
+
+const searchChunkSchema = z.object({
+	text: z.string(),
+	similarity: z.number(),
+	documentId: z.string().nullable(),
+	title: z.string().nullable(),
+	rank: rankSchema,
+})
+
+const matchedSchema = z
+	.number()
+	.int()
+	.nonnegative()
+	.optional()
+	.describe("Results that matched, counted within the top 100")
+
 export const searchMemoryOutputSchema = z.object({
 	query: z.string(),
-	namespace: z.string(),
+	namespace: z.string().optional(),
 	...legacyNamespaceOutput,
 	profile: z
 		.object({
@@ -96,33 +129,64 @@ export const searchMemoryOutputSchema = z.object({
 			dynamic: z.array(z.string()),
 		})
 		.optional(),
-	results: z.array(
-		z.object({
-			id: z.string(),
-			text: z.string(),
-			similarity: z.number(),
-			documentId: z.string().optional(),
-			title: z.string().optional(),
-		}),
-	),
+	results: z.array(searchMemoryResultSchema).optional(),
+	chunks: z
+		.array(searchChunkSchema)
+		.optional()
+		.describe(
+			"Matching document passages; returned whenever searchMode, limit, cursor, filter or namespaces is passed",
+		),
 	passages: z
-		.array(
-			z.object({
-				text: z.string(),
-				similarity: z.number(),
-				documentId: z.string().nullable(),
-				title: z.string().nullable(),
-			}),
-		)
-		.optional(),
+		.array(searchChunkSchema)
+		.optional()
+		.describe(
+			"Deprecated: chunks for callers that pass includeStructuredPassages",
+		),
 	total: z
 		.number()
+		.optional()
 		.describe(
 			"Number of matching memories in results; excludes document passages.",
+		),
+	matched: matchedSchema,
+	groups: z
+		.array(
+			z.object({
+				namespace: z.string(),
+				results: z.array(searchMemoryResultSchema),
+				chunks: z.array(searchChunkSchema),
+				total: z.number(),
+				matched: matchedSchema,
+				exhausted: z
+					.boolean()
+					.optional()
+					.describe("No results were left here, so it was not searched again"),
+				error: z
+					.string()
+					.optional()
+					.describe("Why searching this space failed"),
+			}),
+		)
+		.optional()
+		.describe("One entry per space when namespaces is passed"),
+	nextCursor: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Pass as cursor with the same arguments for the next results; null when none remain",
+		),
+	rankingChanged: z
+		.boolean()
+		.optional()
+		.describe(
+			"Results shown before have moved in the ranking since the previous call, so results may repeat or be skipped",
 		),
 	timing: z.number(),
 })
 
+export type SearchMemoryResult = z.infer<typeof searchMemoryResultSchema>
+export type SearchChunk = z.infer<typeof searchChunkSchema>
 export type SearchMemoryOutput = z.infer<typeof searchMemoryOutputSchema>
 
 export const getProfileOutputSchema = z.object({
